@@ -1,0 +1,6 @@
+/data/log.txt
+
+# Optional: ignore Windows PowerShell temporary files
+*.ps1*.bak
+# Ignore common PowerShell output files
+*.log
