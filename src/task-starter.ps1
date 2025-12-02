@@ -1,15 +1,17 @@
 # TASK STARTER - src/task-starter.ps1
 # Minimal CLI for starting tasks (PowerShell 5+)
 
-$PSBoundParameters = $PSBoundParameters
-
 # Simple parameter surface so the script can be exercised non-interactively during tests.
 param(
     [switch]$RunOnce,
     [string]$TaskName,
     [string]$Type,
     [string]$Action,
-    [int]$SleepSeconds = 720
+    [int]$SleepSeconds = 720,
+    [switch]$ShowCountdown,
+    [switch]$PrintCountdownState,
+    [int]$TotalSecondsForPrint = 0,
+    [int]$ElapsedSecondsForPrint = 0
 )
 
 # Resolve script and project paths (works when running file from PS)
@@ -34,6 +36,42 @@ function Write-Log {
     Add-Content -Path $logFile -Value $line
 }
 
+# Returns a hashtable with Remaining (MM:SS), Percent and SecondsRemaining
+function Get-CountdownState {
+    param(
+        [int]$TotalSeconds,
+        [int]$ElapsedSeconds
+    )
+    if ($TotalSeconds -le 0) {
+        return @{ Remaining = '00:00'; Percent = 100; SecondsRemaining = 0 }
+    }
+    $remaining = [int]([math]::Max(0, $TotalSeconds - $ElapsedSeconds))
+    $percent = [int]((($TotalSeconds - $remaining) / $TotalSeconds) * 100)
+    $mm = '{0:D2}' -f [int]($remaining / 60)
+    $ss = '{0:D2}' -f ($remaining % 60)
+    return @{ Remaining = "$($mm):$($ss)"; Percent = $percent; SecondsRemaining = $remaining }
+}
+
+# Show an interactive countdown using Write-Progress (one update per second)
+function Start-Countdown {
+    param(
+        [int]$Seconds
+    )
+    if ($Seconds -le 0) { return }
+    $start = Get-Date
+    for ($i = 0; $i -lt $Seconds; $i++) {
+        $elapsed = (Get-Date) - $start
+        $elapsedSeconds = [int]($elapsed.TotalSeconds)
+        $state = Get-CountdownState -TotalSeconds $Seconds -ElapsedSeconds $elapsedSeconds
+        # Write-Progress will only show in interactive console hosts
+        $percentVal = $state.Percent
+        if ($null -eq $percentVal) { $percentVal = 0 }
+        Write-Progress -Activity 'Temporizador' -Status "$($state.Remaining) restantes" -PercentComplete $percentVal
+        Start-Sleep -Seconds 1
+    }
+    Write-Progress -Activity 'Temporizador' -Completed
+}
+
 function Read-Type {
     while ($true) {
         $t = Read-Host -Prompt 'Tipo de tarea - Nueva (N) / Retomada (R)'
@@ -45,6 +83,13 @@ function Read-Type {
 }
 
 # Clear console and show header
+if ($PrintCountdownState) {
+    $out = Get-CountdownState -TotalSeconds $TotalSecondsForPrint -ElapsedSeconds $ElapsedSecondsForPrint
+    # Output JSON for easy parsing in tests
+    $out | ConvertTo-Json -Depth 3
+    exit 0
+}
+
 Clear-Host
 Write-Host '=========================' -ForegroundColor Cyan
 Write-Host '      TASK STARTER       ' -ForegroundColor Cyan
@@ -87,8 +132,19 @@ while ($sessionRunning) {
     if ($SleepSeconds -lt 0) { $SleepSeconds = 720 }
     
     Write-Host "`nTemporizador: ($SleepSeconds segundos). Presiona Ctrl+C para abortar si necesitas interrumpir.`n" -ForegroundColor Cyan
-    
-    Start-Sleep -Seconds $SleepSeconds
+
+    # Decide whether we should show the interactive countdown or just sleep.
+    $showCountdown = $false
+    if ($ShowCountdown) { $showCountdown = $true }
+    else {
+        try { if ($Host -and $Host.Name -match 'ConsoleHost') { $showCountdown = $true } } catch {}
+    }
+
+    if ($showCountdown -and $SleepSeconds -gt 0) {
+        Start-Countdown -Seconds $SleepSeconds
+    } else {
+        Start-Sleep -Seconds $SleepSeconds
+    }
 
     Write-Host "`n⏰ .-.-.-.- Tiempo finalizado - bloque de 12 minutos completado.-.-.-.-`n" -ForegroundColor Magenta
 

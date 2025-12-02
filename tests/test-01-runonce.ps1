@@ -22,7 +22,7 @@ $psArgs = @(
 	'-RunOnce',
 	'-TaskName', $taskName,
 	'-Type', $type,
-	'-Action', $action,
+	'-Action', ('"{0}"' -f $action),
 	'-SleepSeconds', '0'
 )
 $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -Wait -PassThru -WindowStyle Hidden
